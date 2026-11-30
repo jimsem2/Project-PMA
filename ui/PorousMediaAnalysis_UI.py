@@ -606,7 +606,8 @@ _TIME_ESTIMATES = {
     "TWO_POINT_CORRELATION": (1.0, 1.0), "FIND_H": (30.0, 1.2),
     "FIND_POROSITY_THRESHOLD": (0.5, 1.0), "IS_PERCOLATING": (0.5, 1.0),
     "LINEAL_PATH_DISTRIBUTION": (3.0, 1.0), "MESH_SURFACE_AREA": (2.0, 1.0),
-    "MESH_VOLUME": (2.0, 1.0), "PC_MAP_TO_PC_CURVE": (30.0, 1.2),
+    "MESH_VOLUME": (2.0, 1.0), "NETWORK_PORE_SIZE_DISTRIBUTION": (15.0, 1.2),
+    "NETWORK_THROAT_SIZE_DISTRIBUTION": (15.0, 1.2), "PC_MAP_TO_PC_CURVE": (30.0, 1.2),
     "PERCOLATING_POROSITY": (0.5, 1.0), "PORE_SIZE_DISTRIBUTION": (10.0, 1.1),
     "POROSITY": (0.05, 1.0), "POROSITY_PROFILE": (0.2, 1.0),
     "RADIAL_DENSITY_DISTRIBUTION": (1.0, 1.0),
@@ -1130,6 +1131,22 @@ def build_specs():
             F("voxel_size", "float", "1", tooltip=_TT_VS)]),
         ("MESH_VOLUME", met.MESH_VOLUME, [
             F("voxel_size", "float", "1", tooltip=_TT_VS)]),
+        ("NETWORK_PORE_SIZE_DISTRIBUTION", met.NETWORK_PORE_SIZE_DISTRIBUTION, [
+            F("diameter", "choice_str", "inscribed", ["inscribed", "extended", "equivalent"],
+              tooltip="Pore size definition: inscribed = largest sphere inside the pore region; "
+                      "extended = largest sphere touching the solid; equivalent = sphere of equal volume"),
+            F("bins", "int", "25", tooltip=_TT_BINS),
+            F("voxel_size", "float", "1", tooltip="Physical length of each voxel (m) passed to snow2"),
+            F("log", "bool", False, tooltip=_TT_LOG),
+            F("save_excel", "bool", False, tooltip=_TT_XL)]),
+        ("NETWORK_THROAT_SIZE_DISTRIBUTION", met.NETWORK_THROAT_SIZE_DISTRIBUTION, [
+            F("diameter", "choice_str", "inscribed", ["inscribed", "equivalent"],
+              tooltip="Throat size definition: inscribed = largest sphere passing through the throat; "
+                      "equivalent = circle of equal cross-sectional area"),
+            F("bins", "int", "25", tooltip=_TT_BINS),
+            F("voxel_size", "float", "1", tooltip="Physical length of each voxel (m) passed to snow2"),
+            F("log", "bool", False, tooltip=_TT_LOG),
+            F("save_excel", "bool", False, tooltip=_TT_XL)]),
         ("PC_MAP_TO_PC_CURVE", met.PC_MAP_TO_PC_CURVE, [
             F("sigma", "float", "0.01", tooltip=_TT_SIGMA),
             F("theta", "float", "180", tooltip=_TT_THETA),
@@ -1300,6 +1317,8 @@ def build_specs():
         met.COORDINATION_NUMBER: "coordination_number.xlsx",
         met.TWO_POINT_CORRELATION: "two_point_correlation.xlsx",
         met.LINEAL_PATH_DISTRIBUTION: "lineal_path_distribution.xlsx",
+        met.NETWORK_PORE_SIZE_DISTRIBUTION: "network_pore_size_distribution.xlsx",
+        met.NETWORK_THROAT_SIZE_DISTRIBUTION: "network_throat_size_distribution.xlsx",
         met.POROSITY_PROFILE: "porosity_profile.xlsx",
         met.SATN_PROFILE: "saturation_profile.xlsx",
         met.PC_MAP_TO_PC_CURVE: "pc_map_to_pc_curve.xlsx",

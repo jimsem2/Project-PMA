@@ -123,6 +123,11 @@ when its `save_excel` box is checked; the filename itself comes from
 exportable metrics include `CHORD_COUNTS` (`chord_counts.xlsx`),
 `POROSITY_PROFILE` (`porosity_profile.xlsx`) and `SATN_PROFILE`
 (`saturation_profile.xlsx`) alongside the earlier distribution metrics.
+November 2026 added `NETWORK_PORE_SIZE_DISTRIBUTION` (`network_pore_size_distribution.xlsx`) and
+`NETWORK_THROAT_SIZE_DISTRIBUTION` (`network_throat_size_distribution.xlsx`), placed alphabetically
+after `MESH_VOLUME` with runtime estimates in the estimates table. Their `diameter` field is a
+`choice_str` (`inscribed` / `extended` / `equivalent` for pores, `inscribed` / `equivalent` for
+throats) whose tooltip explains each definition; see `Metrics_3D_notes.md`.
 `REGIONPROPS_3D` also gained a `min_size` field (default 4) that drops tiny,
 convex-hull-degenerate regions before the property table is built.
 

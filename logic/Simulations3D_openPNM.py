@@ -496,8 +496,8 @@ def simulate_advection_diffusion(network=None, chosen_phase='water', axis="x", i
     Qij_pe = np.abs(gh_pe * (P_ad[cn_pe[:, 0]] - P_ad[cn_pe[:, 1]]))
     Pe_throats = Qij_pe / gd_pe
     Pe = float(np.mean(Pe_throats))
-    print(f"Mean throat Peclet number: {Pe:.5f}  "
-          f"(median {np.median(Pe_throats):.5f}, max {Pe_throats.max():.5f}; "
+    print(f"Mean throat Peclet number: {Pe:.5e}  "
+          f"(median {np.median(Pe_throats):.5e}, max {Pe_throats.max():.5e}; "
           f"Pe > 1 means advection dominates within a throat)")
 
     D_bulk = phase["pore.diffusivity"].mean()
@@ -513,7 +513,7 @@ def simulate_advection_diffusion(network=None, chosen_phase='water', axis="x", i
         raise RuntimeError("throat.velocity missing — the Stokes pre-solve did not run")
     v_mean = phase["throat.velocity"].mean()
     Pe_domain = v_mean * L / D_bulk
-    print(f"  domain-scale Peclet (v_mean * sample length / D): {Pe_domain:.5f}  "
+    print(f"  domain-scale Peclet (v_mean * sample length / D): {Pe_domain:.5e}  "
           f"(mean throat velocity {v_mean:.5e} m/s over L = {L:.5e} m)")
 
     # Save to VTK for ParaView (skipped when the caller exports the whole project once).

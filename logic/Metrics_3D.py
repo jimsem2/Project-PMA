@@ -366,6 +366,121 @@ def MESH_VOLUME(im, voxel_size=1):   # returns volume
     return volume
 
 
+# Diameter definitions stored by SNOW2 for every extracted pore and throat
+_PORE_DIAMETERS = {
+    'inscribed': 'pore.inscribed_diameter',     # largest sphere inside the pore's own watershed region
+    'extended': 'pore.extended_diameter',       # largest sphere touching the solid; may cross into neighbouring pores
+    'equivalent': 'pore.equivalent_diameter',   # sphere of the same volume as the pore region
+}
+_THROAT_DIAMETERS = {
+    'inscribed': 'throat.inscribed_diameter',   # largest sphere passing through the pore-pore interface
+    'equivalent': 'throat.equivalent_diameter', # circle of the same area as the throat cross-section
+}
+
+
+def _network_size_histogram(radii, bins, log):
+    # Histogram of per-element radii, binned the way porespy bins its size distributions:
+    # pdf is a probability density, cdf is the fraction of elements at or above each bin.
+    vals = np.asarray(radii, dtype=float)
+    vals = vals[vals > 0]
+    if log:
+        vals = np.log10(vals)
+    pdf, edges = np.histogram(vals, bins=bins, density=True)
+    widths = edges[1:] - edges[:-1]
+    hist = ps.tools.Results()
+    hist.pdf = pdf
+    hist.cdf = np.cumsum((pdf * widths)[::-1])[::-1]
+    hist.bin_centers = (edges[1:] + edges[:-1]) / 2
+    hist.bin_edges = edges
+    hist.bin_widths = widths
+    return hist
+
+
+def _plot_network_size_distribution(hist, title, element, voxel_size, log):
+    unit = "In Voxels" if voxel_size == 1 else "(m)"
+    xlabel = f"log10({element} Radius)" if log else f"{element} Radius {unit}"
+    fig, ax = plt.subplots(1, 3, figsize=[15, 5])
+    fig.canvas.manager.set_window_title(title)
+    ax[0].plot(hist.bin_centers, hist.pdf)
+    ax[0].set_title("PROBABILITY DENSITY FUNCTION")
+    ax[0].set_xlabel(xlabel)
+    ax[0].set_ylabel('Frequency')
+    ax[1].plot(hist.bin_centers, hist.cdf)
+    ax[1].set_title("CUMULATIVE DENSITY FUNCTION")
+    ax[1].set_xlabel(xlabel)
+    ax[1].set_ylabel('Cumulative Frequency')
+    ax[2].bar(hist.bin_centers, hist.cdf, hist.bin_widths, edgecolor='k')
+    ax[2].set_title('BAR PLOT')
+    ax[2].set_xlabel(xlabel)
+    ax[2].set_ylabel('Cumulative Frequency')
+    plt.show(block=False)
+
+
+def NETWORK_PORE_SIZE_DISTRIBUTION(im, diameter='inscribed', bins=25, voxel_size=1, log=False, save_excel=False):   # returns npsd_data  XLSX
+    # im: binary image from Generators_3D
+    # diameter: which SNOW2 pore diameter the radius is taken from, 'inscribed' (default), 'extended' or 'equivalent'
+    #   inscribed  = largest sphere that fits inside the pore's own watershed region
+    #   extended   = largest sphere centred in the pore that touches the solid matrix
+    #   equivalent = sphere with the same volume as the pore region
+    # bins: number of classes for the histogram, 25 (default)
+    # voxel_size: length in meters of voxel edges, passed to snow2 for scaling, 1 (default)
+    # log: if False the histogram binning is based on linear(pore radius)
+    # save_excel: if True, exports the distribution and the per-pore radii to Excel, default False
+    # Unlike PORE_SIZE_DISTRIBUTION (voxel-based, weighted by pore volume) this counts pores:
+    # every extracted network pore contributes once, whatever its size.
+
+    if diameter not in _PORE_DIAMETERS:
+        raise ValueError(f"diameter must be one of {list(_PORE_DIAMETERS)}")
+    im = np.asarray(im, dtype=bool)
+    network = ps.networks.snow2(im, voxel_size=voxel_size).network
+    radii = network[_PORE_DIAMETERS[diameter]] / 2
+    npsd_data = _network_size_histogram(radii, bins, log)
+
+    _plot_network_size_distribution(npsd_data, "NETWORK PORE SIZE DISTRIBUTION", "Pore", voxel_size, log)
+    print(f"Network pore size distribution ({diameter} diameter): {radii.size} pores, "
+          f"mean radius {radii.mean():.5e}, median radius {np.median(radii):.5e}")
+
+    if save_excel:
+        with pd.ExcelWriter('network_pore_size_distribution.xlsx') as writer:
+            pd.DataFrame({'bin_centers': npsd_data.bin_centers, 'pdf': npsd_data.pdf, 'cdf': npsd_data.cdf}
+                         ).to_excel(writer, sheet_name='distribution', index=False)
+            pd.DataFrame({'pore_radius': radii}).to_excel(writer, sheet_name='pore_radii', index=False)
+        print("Data saved to network_pore_size_distribution.xlsx")
+
+    return npsd_data
+
+
+def NETWORK_THROAT_SIZE_DISTRIBUTION(im, diameter='inscribed', bins=25, voxel_size=1, log=False, save_excel=False):   # returns ntsd_data  XLSX
+    # im: binary image from Generators_3D
+    # diameter: which SNOW2 throat diameter the radius is taken from, 'inscribed' (default) or 'equivalent'
+    #   inscribed  = largest sphere that passes through the interface between two pores
+    #   equivalent = circle with the same area as the throat cross-section
+    # bins: number of classes for the histogram, 25 (default)
+    # voxel_size: length in meters of voxel edges, passed to snow2 for scaling, 1 (default)
+    # log: if False the histogram binning is based on linear(throat radius)
+    # save_excel: if True, exports the distribution and the per-throat radii to Excel, default False
+
+    if diameter not in _THROAT_DIAMETERS:
+        raise ValueError(f"diameter must be one of {list(_THROAT_DIAMETERS)}")
+    im = np.asarray(im, dtype=bool)
+    network = ps.networks.snow2(im, voxel_size=voxel_size).network
+    radii = network[_THROAT_DIAMETERS[diameter]] / 2
+    ntsd_data = _network_size_histogram(radii, bins, log)
+
+    _plot_network_size_distribution(ntsd_data, "NETWORK THROAT SIZE DISTRIBUTION", "Throat", voxel_size, log)
+    print(f"Network throat size distribution ({diameter} diameter): {radii.size} throats, "
+          f"mean radius {radii.mean():.5e}, median radius {np.median(radii):.5e}")
+
+    if save_excel:
+        with pd.ExcelWriter('network_throat_size_distribution.xlsx') as writer:
+            pd.DataFrame({'bin_centers': ntsd_data.bin_centers, 'pdf': ntsd_data.pdf, 'cdf': ntsd_data.cdf}
+                         ).to_excel(writer, sheet_name='distribution', index=False)
+            pd.DataFrame({'throat_radius': radii}).to_excel(writer, sheet_name='throat_radii', index=False)
+        print("Data saved to network_throat_size_distribution.xlsx")
+
+    return ntsd_data
+
+
 def PC_MAP_TO_PC_CURVE(im, sigma=0.01, theta=180, voxel_size=1, steps=25, save_excel=False): # returns pc_curve   XLSX
     # im: binary image from Generators_3D
     # sigma: surface tension of the fluid-fluid system of interest

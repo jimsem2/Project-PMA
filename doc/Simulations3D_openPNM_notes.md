@@ -28,7 +28,7 @@ percolation) on that network using OpenPNM. Contrast with
 `Simulations3D_porespy.py`, which works directly on the voxel image instead
 of an extracted network.
 
-## L1-11 — Imports & module-level state
+## L1-16 — Imports & module-level state
 - L1-5: only the libraries actually used by the module are imported —
   `matplotlib.pyplot` for the saturation-curve plots, `numpy` for array
   arithmetic, `porespy` for the SNOW2 network extraction, `pandas` for the
@@ -39,7 +39,7 @@ of an extracted network.
   no network extraction happens until `build_network()` is actually called
   (see `app_gui_notes.md`, imports section).
 
-## L12-45 — `build_network`
+## L17-54 — `build_network`
 Converts a binary PoreSpy image into a ready-to-simulate OpenPNM network.
 - **Memory constraint**: `ps.networks.snow2` (L21) performs a full
   watershed segmentation of the pore space — for a 1000³ image this requires
@@ -82,13 +82,13 @@ rather than each `simulate_*` function writing its own near-identical `.vtp`:
   concentration, invasion pressures, etc. without reloading. See the OpenPNM
   section of `app_gui_notes.md` for the GUI side.
 
-## L47-62 — Axis/face mapping
+## L58-71 — Axis/face mapping
 `AXIS_MAP` and `get_axis_faces()` translate the user-facing axis string
 (`'x'`/`'y'`/`'z'`) into the boundary-pore labels SNOW2 assigns
 (`xmin`/`xmax`/etc.) plus the corresponding coordinate column index — every
 simulation function below calls this once to find its inlet/outlet pores.
 
-## L66-141 — `select_phase`
+## L95-170 — `select_phase`
 Builds an OpenPNM `Phase` object (`water`, `air`, or `mercury`) with physical
 properties either left at sensible literature defaults or overridden via
 function arguments (this is what the GUI's per-phase forms in
@@ -106,7 +106,7 @@ function arguments (this is what the GUI's per-phase forms in
   (hydraulic), ordinary diffusion (diffusive), and Washburn (capillary entry
   pressure for two-phase invasion).
 
-## L144-229 — `simulate_stokes_flow`
+## L188-295 — `simulate_stokes_flow`
 Solves single-phase pressure-driven (Darcy-scale) flow.
 - L155-162: `StokesFlow` algorithm with a constant pressure boundary
   condition on the inlet and outlet faces.
@@ -141,7 +141,7 @@ Solves single-phase pressure-driven (Darcy-scale) flow.
   as the physical primary.
 - results are exported to `openpnm_stokes_flow.vtp`.
 
-## L232-307 — `simulate_fickian_diffusion`
+## L298-406 — `simulate_fickian_diffusion`
 Solves steady-state diffusion (no advection) — structurally a mirror of
 `simulate_stokes_flow` but with concentration boundary conditions instead of
 pressure (L248-249) and `FickianDiffusion` instead of `StokesFlow`.
@@ -167,16 +167,22 @@ pressure (L248-249) and `FickianDiffusion` instead of `StokesFlow`.
   print an explicit note stating which tortuosity they report and how it differs
   from the other.
 
-## L310-383 — `simulate_advection_diffusion`
+## L409-525 — `simulate_advection_diffusion`
 Combines flow and diffusion (a solute being both carried by and diffusing
 through the fluid).
-- L325-334: if Stokes flow hasn't already been solved on this phase
-  (`"pore.pressure" not in phase.keys()`), it's run first to establish the
-  velocity field the advection term needs — this means calling
-  `simulate_stokes_flow` beforehand is optional, not required.
-- L337-341: `ad_dif_conductance` combines the hydraulic and diffusive
+- L422-439: if Stokes flow hasn't already been solved on this phase it's run
+  first to establish the velocity field the advection term needs — calling
+  `simulate_stokes_flow` beforehand is optional, not required. "Not solved yet"
+  is tested as `np.ptp(phase["pore.pressure"]) == 0`, i.e. a uniform pressure
+  field. **Do not revert this to `"pore.pressure" not in phase.keys()`:** every
+  OpenPNM phase is created with a default uniform `pore.pressure = 101325 Pa`,
+  so that key always exists. With the old test the pre-solve was silently
+  skipped, every throat flow was zero, and the advection–diffusion rate came out
+  bit-identical to the pure Fickian one (fixed October 2026).
+- L441-445: `ad_dif_conductance` combines the hydraulic and diffusive
   conductances into one throat-level conductance term used by the
-  `AdvectionDiffusion` algorithm.
+  `AdvectionDiffusion` algorithm, with OpenPNM's default power-law
+  discretisation (`s_scheme='powerlaw'`, Patankar).
 - **`throat.ad_dif_conductance_scalar`** (added just before the export): the
   raw `throat.ad_dif_conductance` is a *multi-column, directional* array
   (one value per connection direction, upwinded by the local flow), which
@@ -184,11 +190,26 @@ through the fluid).
   ParaView. A per-throat mean over those columns is stored under this scalar
   name purely so the throat tubes can be coloured by it. It is a summary
   value; the true conductance remains direction-dependent.
-- L366-376: the Péclet number `Pe = v·L/D` is reported as a dimensionless
-  indicator of whether advection (`Pe > 1`) or diffusion (`Pe < 1`) dominates
-  transport in this geometry/flow regime.
+- L479-501: the Péclet number is computed **per throat**, as
+  `Pe_ij = Q_ij / g_d,ij`, with `Q_ij` from the solved pressure field and the
+  hydraulic conductance. Because `g_d = D·A/L_throat`, this is exactly
+  `v·L_throat/D` — the length that matters is the throat, not the sample — and it
+  is the same ratio the upwinding scheme itself uses. The mean over throats is
+  returned and printed together with the median and maximum; `Pe > 1` means
+  advection dominates within a throat.
+- L503-517: a domain-scale value `v_mean·L_sample/D` is also printed, for context
+  only — it is larger than the throat value by roughly `L_sample/L_throat` and
+  says nothing about whether advection alters the pore-scale solve. If
+  `throat.velocity` is missing the function now raises `RuntimeError`; it used to
+  fall back to a hard-coded `1e-5` m/s, which is what produced the old
+  axis-independent values 8.70 / 11.30 / 13.04 (they were just `1e-5·L/D`).
+- All Péclet prints use scientific notation (`:.5e`): at nanometre voxel sizes
+  the values are ~1e-8, which fixed-point formatting displayed as `0.00000`.
+- Both Pe values scale with the imposed pressure drop (1 Pa by default), so they
+  characterise a run, not the material; only comparisons at identical boundary
+  conditions are meaningful.
 
-## L389-450 — `simulate_drainage`
+## L531-592 — `simulate_drainage`
 Network-based (rather than voxel-based) drainage, using OpenPNM's
 `Drainage` algorithm — the network-extraction counterpart to
 `Simulations3D_porespy.py`'s `DRAINAGE`.
@@ -206,7 +227,7 @@ Network-based (rather than voxel-based) drainage, using OpenPNM's
   specifically so it gets included in the VTK export at L445-447 (algorithm
   result objects aren't automatically exported, only phase/network data is).
 
-## L453-509 — `simulate_invasion_percolation`
+## L595-651 — `simulate_invasion_percolation`
 Same two-phase setup and inlet logic as `simulate_drainage` (L468-477 mirrors
 L404-413), but uses OpenPNM's `InvasionPercolation` algorithm instead, which
 models invasion as a discrete sequence of pore-by-pore displacement events
